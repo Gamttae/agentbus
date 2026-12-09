@@ -947,7 +947,17 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	perm := snap.Policy
 	// Its saved agent's name and description head the instructions, so
 	// they reach the agent wherever the instructions do.
-	hint := joinText(agentText(t.agentName, t.agentDescription), e.fillInstructions(snap.Instructions, t.session))
+	// The turn's mode decides what the instructions say about its folder: a
+	// Direct turn works in the person's folder itself (#329). Computed once,
+	// here, and reused where the turn's apply grant and hint are built.
+	mode := settings.ModeDirect
+	switch {
+	case t.sandbox:
+		mode = settings.ModeSandbox
+	case t.copy:
+		mode = settings.ModeCopy
+	}
+	hint := joinText(agentText(t.agentName, t.agentDescription), e.fillInstructions(snap.Instructions, t.session, mode))
 	baseURL := e.cfg.BaseURL + "/s/" + t.session + "/t/" + t.id
 	if e.cfg.Wire == nil {
 		return nil, refuse(http.StatusNotFound, "this service starts no turns")
@@ -1114,13 +1124,6 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// own workspace is its session's, not one its session made, so the switch
 	// decides (found 2026-12-08: the hint said yes where the API refused). A
 	// review's own changes stay in its copy; it never applies them automatically.
-	mode := settings.ModeDirect
-	switch {
-	case t.sandbox:
-		mode = settings.ModeSandbox
-	case t.copy:
-		mode = settings.ModeCopy
-	}
 	apply := settings.MayApply(mode, perm, false)
 	// The workspace to apply: the turn's, or its session's id when the turn
 	// carries none (a migrated or direct session is its own workspace).
@@ -1128,7 +1131,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	if ws == "" {
 		ws = t.session
 	}
-	hint = withTools(hint, t.session, ws, tools, apply)
+	hint = withTools(hint, t.session, ws, tools, apply, mode)
 	// Every walled turn is told where its scratch files go: the shared /tmp
 	// is not writable in the wall, and its own temp folder is.
 	if t.copy {
@@ -1161,7 +1164,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	}
 	// The tool server gives its own instructions when the agent connects.
 	if tools {
-		text := settings.ToolServerInstructions(apply)
+		text := settings.ToolServerInstructions(apply, mode)
 		added = append(added, event.Added{Kind: event.AddedMCPInstructions, Bytes: len(text), Text: text})
 	}
 	w, why := writesFor(h, t.folder, perm, e.cfg.Protect)
