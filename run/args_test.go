@@ -56,12 +56,12 @@ func TestIDScanner(t *testing.T) {
 // With the agentbus MCP tools, {tools} names them; reading, apply and stop go
 // through the call_api tool (0.6.12), so the text names call_api.
 func TestInstructionsWithTools(t *testing.T) {
-	got, err := (&Engine{}).instructions("abc")
+	got, err := (&Engine{}).instructions("abc", settings.ModeCopy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got = withTools(got, "abc", "ws_abc", true, true)
-	wantTools := strings.ReplaceAll(settings.ToolsText(true), "{workspace}", "ws_abc")
+	got = withTools(got, "abc", "ws_abc", true, true, settings.ModeCopy)
+	wantTools := strings.ReplaceAll(settings.ToolsText(true, settings.ModeCopy), "{workspace}", "ws_abc")
 	if !strings.Contains(got, wantTools) || strings.Contains(got, "{tools}") || strings.Contains(got, "{workspace}") ||
 		!strings.Contains(got, "own copy of the person's folder") {
 		t.Errorf("instructions with tools:\n%s", got)
@@ -74,11 +74,11 @@ func TestInstructionsWithTools(t *testing.T) {
 // without the tools cannot apply either way. The same holds for the tool
 // server's own instructions.
 func TestInstructionsFollowApply(t *testing.T) {
-	got, err := (&Engine{}).instructions("abc")
+	got, err := (&Engine{}).instructions("abc", settings.ModeCopy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	off, on := withTools(got, "abc", "ws_abc", true, false), withTools(got, "abc", "ws_abc", true, true)
+	off, on := withTools(got, "abc", "ws_abc", true, false, settings.ModeCopy), withTools(got, "abc", "ws_abc", true, true, settings.ModeCopy)
 	if strings.Contains(off, "/apply") || !strings.Contains(off, "The person applies your changes to their folder; you cannot.") {
 		t.Errorf("apply off:\n%s", off)
 	}
@@ -86,26 +86,26 @@ func TestInstructionsFollowApply(t *testing.T) {
 		t.Errorf("apply on:\n%s", on)
 	}
 	for _, apply := range []bool{false, true} {
-		if no := withTools(got, "abc", "ws_abc", false, apply); strings.Contains(no, "/apply") || !strings.Contains(no, "you cannot") || !strings.Contains(no, "no AgentBus tools") {
+		if no := withTools(got, "abc", "ws_abc", false, apply, settings.ModeCopy); strings.Contains(no, "/apply") || !strings.Contains(no, "you cannot") || !strings.Contains(no, "no AgentBus tools") {
 			t.Errorf("no tools, apply %v:\n%s", apply, no)
 		}
 	}
-	if off := settings.ToolServerInstructions(false); strings.Contains(off, "apply_turn") || strings.Contains(off, "apply turns") {
+	if off := settings.ToolServerInstructions(false, settings.ModeCopy); strings.Contains(off, "apply_turn") || strings.Contains(off, "apply turns") {
 		t.Errorf("tool server, apply off: %s", off)
 	}
-	if on := settings.ToolServerInstructions(true); !strings.Contains(on, "apply") {
+	if on := settings.ToolServerInstructions(true, settings.ModeCopy); !strings.Contains(on, "apply") {
 		t.Errorf("tool server, apply on: %s", on)
 	}
 }
 
 func TestInstructionsDefault(t *testing.T) {
 	e := &Engine{}
-	got, err := e.instructions("abc")
+	got, err := e.instructions("abc", settings.ModeCopy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got = withTools(got, "abc", "ws_abc", true, true)
-	want := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(settings.DefaultInstructions, "{tools}", settings.ToolsText(true)), "{session}", "abc"), "{workspace}", "ws_abc"))
+	got = withTools(got, "abc", "ws_abc", true, true, settings.ModeCopy)
+	want := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(settings.DefaultInstructions, "{tools}", settings.ToolsText(true, settings.ModeCopy)), "{folder}", settings.FolderText(settings.ModeCopy)), "{session}", "abc"), "{workspace}", "ws_abc"))
 	// What the baseline found agents miss: their copy is not the person's
 	// folder, how to apply, and how to ask for a review.
 	for _, line := range []string{"in session abc", "own copy of the person's folder", "POST /api/v0/workspaces/ws_abc/apply",
@@ -138,7 +138,7 @@ func TestInstructionsDefault(t *testing.T) {
 func TestInstructionsFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), settings.InstructionsFile)
 	e := &Engine{cfg: Config{Settings: settings.NewFiles(filepath.Dir(path))}}
-	if got, err := e.instructions("s1"); err != nil || !strings.Contains(got, "in session s1") || !strings.Contains(withTools(got, "s1", "ws_s1", true, true), "/api/v0/workspaces/ws_s1/apply") {
+	if got, err := e.instructions("s1", settings.ModeCopy); err != nil || !strings.Contains(got, "in session s1") || !strings.Contains(withTools(got, "s1", "ws_s1", true, true, settings.ModeCopy), "/api/v0/workspaces/ws_s1/apply") {
 		t.Fatalf("missing: %q %v", got, err)
 	}
 	for _, tc := range []struct{ file, want string }{
@@ -149,7 +149,7 @@ func TestInstructionsFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := e.instructions("s1"); err != nil || got != tc.want {
+		if got, err := e.instructions("s1", settings.ModeCopy); err != nil || got != tc.want {
 			t.Errorf("%q: %q %v, want %q", tc.file, got, err, tc.want)
 		}
 	}
@@ -161,7 +161,7 @@ func TestInstructionsFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.instructions("s1"); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), path) {
+		if _, err := e.instructions("s1", settings.ModeCopy); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), path) {
 			t.Errorf("%.20q: %v, want %q", tc.file, err, tc.want)
 		}
 	}
@@ -171,7 +171,7 @@ func TestInstructionsFile(t *testing.T) {
 	if err := os.Symlink(path+".gone", path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.instructions("s1"); err == nil || !strings.Contains(err.Error(), "link") {
+	if _, err := e.instructions("s1", settings.ModeCopy); err == nil || !strings.Contains(err.Error(), "link") {
 		t.Errorf("a dangling link: %v", err)
 	}
 }
